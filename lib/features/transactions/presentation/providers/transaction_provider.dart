@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/providers/app_settings_provider.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../budgets/presentation/providers/budget_provider.dart';
@@ -54,9 +56,10 @@ final transactionRepositoryProvider = Provider<TransactionRepository>((ref) {
 class TransactionNotifier extends StateNotifier<TransactionState> {
   final TransactionRepository _repository;
   final Ref _ref;
+  StreamSubscription<List<TransactionEntity>>? _subscription;
 
   TransactionNotifier(this._repository, this._ref) : super(TransactionState()) {
-    fetchTransactions();
+    _listenToTransactionsStream();
   }
 
   String? _getUserEmail() {
@@ -67,18 +70,24 @@ class TransactionNotifier extends StateNotifier<TransactionState> {
     return null;
   }
 
-  Future<void> fetchTransactions() async {
+  void _listenToTransactionsStream() {
     final email = _getUserEmail();
     if (email == null) return;
 
     state = state.copyWith(isLoading: true);
-    try {
-      final txs = await _repository.getTransactions(email);
-      state = state.copyWith(allTransactions: txs, isLoading: false);
-      _applyFilters();
-    } catch (e) {
-      state = state.copyWith(isLoading: false);
-    }
+    _subscription?.cancel();
+    _subscription = _repository.getTransactionsStream(email).listen(
+      (txs) {
+        state = state.copyWith(
+          allTransactions: txs,
+          isLoading: false,
+        );
+        _applyFilters();
+      },
+      onError: (e) {
+        state = state.copyWith(isLoading: false);
+      },
+    );
   }
 
   Future<void> addOrUpdateTransaction(TransactionEntity transaction) async {
@@ -87,11 +96,10 @@ class TransactionNotifier extends StateNotifier<TransactionState> {
 
     try {
       await _repository.saveTransaction(email, transaction);
-      await fetchTransactions();
-
+      
       // Check budget thresholds if this is an expense
       if (transaction.isExpense) {
-        _checkBudgetAlerts(transaction.category);
+        _checkBudgetAlerts(transaction.category, transaction);
       }
     } catch (_) {}
   }
@@ -102,8 +110,13 @@ class TransactionNotifier extends StateNotifier<TransactionState> {
 
     try {
       await _repository.deleteTransaction(email, id);
-      await fetchTransactions();
     } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
   }
 
   void setSearchQuery(String query) {
@@ -181,30 +194,73 @@ class TransactionNotifier extends StateNotifier<TransactionState> {
     state = state.copyWith(filteredTransactions: list);
   }
 
-  /// Triggers local notification if category budget exceeds limits (80% or 100%)
-  Future<void> _checkBudgetAlerts(String category) async {
+  /// Triggers local notification if category or global budget exceeds limits (80% or 100%)
+  Future<void> _checkBudgetAlerts(String category, TransactionEntity newTransaction) async {
     final now = DateTime.now();
-    // Sum active month category expenses
-    final double categorySpent = state.allTransactions
+    
+    // Sum active month category expenses (exclude newTransaction.id to prevent double counting if it's already in the list)
+    double categorySpent = state.allTransactions
         .where(
           (tx) =>
               tx.isExpense &&
               tx.category == category &&
               tx.date.year == now.year &&
-              tx.date.month == now.month,
+              tx.date.month == now.month &&
+              tx.id != newTransaction.id,
         )
         .fold(0.0, (sum, tx) => sum + tx.amount);
+
+    if (newTransaction.isExpense &&
+        newTransaction.category == category &&
+        newTransaction.date.year == now.year &&
+        newTransaction.date.month == now.month) {
+      categorySpent += newTransaction.amount;
+    }
+
+    // Sum active month total expenses
+    double globalSpent = state.allTransactions
+        .where(
+          (tx) =>
+              tx.isExpense &&
+              tx.date.year == now.year &&
+              tx.date.month == now.month &&
+              tx.id != newTransaction.id,
+        )
+        .fold(0.0, (sum, tx) => sum + tx.amount);
+
+    if (newTransaction.isExpense &&
+        newTransaction.date.year == now.year &&
+        newTransaction.date.month == now.month) {
+      globalSpent += newTransaction.amount;
+    }
 
     final budgets = await _ref
         .read(budgetRepositoryProvider)
         .getBudgets(_getUserEmail() ?? "");
-    final budgetLimit = budgets[category] ?? 0.0;
+    
+    final currency = _ref.read(currencyProvider);
+    final categoryLimit = budgets[category] ?? 0.0;
 
-    if (budgetLimit > 0) {
+    if (categoryLimit > 0) {
+      final double convertedSpent = categorySpent * currency.rateToUsd;
+      final double convertedLimit = categoryLimit * currency.rateToUsd;
       await NotificationService().checkAndNotifyBudget(
         category,
-        categorySpent,
-        budgetLimit,
+        convertedSpent,
+        convertedLimit,
+        currencySymbol: currency.symbol,
+      );
+    }
+
+    final globalLimit = budgets['total_monthly'] ?? 0.0;
+    if (globalLimit > 0) {
+      final double convertedGlobalSpent = globalSpent * currency.rateToUsd;
+      final double convertedGlobalLimit = globalLimit * currency.rateToUsd;
+      await NotificationService().checkAndNotifyBudget(
+        'total_monthly',
+        convertedGlobalSpent,
+        convertedGlobalLimit,
+        currencySymbol: currency.symbol,
       );
     }
   }
@@ -213,5 +269,6 @@ class TransactionNotifier extends StateNotifier<TransactionState> {
 final transactionProvider =
     StateNotifierProvider<TransactionNotifier, TransactionState>((ref) {
       final repository = ref.watch(transactionRepositoryProvider);
+      ref.watch(authProvider); // Automatically re-initialize when active session changes
       return TransactionNotifier(repository, ref);
     });

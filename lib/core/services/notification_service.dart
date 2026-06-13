@@ -106,13 +106,15 @@ class NotificationService {
   Future<void> checkAndNotifyBudget(
     String category,
     double spent,
-    double budget,
-  ) async {
+    double budget, {
+    String currencySymbol = '\$',
+  }) async {
     if (budget <= 0) return;
 
     final double percent = (spent / budget) * 100.0;
     final String todayKey =
         "${category}_${DateTime.now().year}_${DateTime.now().month}_${DateTime.now().day}";
+    final String displayName = category == 'total_monthly' ? 'Monthly Budget' : category;
 
     if (percent >= 100.0) {
       final String alertKey = "${todayKey}_100";
@@ -122,7 +124,7 @@ class NotificationService {
           id: category.hashCode + 100,
           title: "Budget Exceeded! 🚨",
           body:
-              "You have spent \$${spent.toStringAsFixed(2)} of your \$${budget.toStringAsFixed(2)} budget for $category ($percent% used).",
+              "You have spent $currencySymbol${spent.toStringAsFixed(2)} of your $currencySymbol${budget.toStringAsFixed(2)} budget for $displayName ($percent% used).",
         );
       }
     } else if (percent >= 80.0) {
@@ -133,7 +135,7 @@ class NotificationService {
           id: category.hashCode + 80,
           title: "Budget Warning ⚠️",
           body:
-              "You have spent \$${spent.toStringAsFixed(2)} of your \$${budget.toStringAsFixed(2)} budget for $category ($percent% used).",
+              "You have spent $currencySymbol${spent.toStringAsFixed(2)} of your $currencySymbol${budget.toStringAsFixed(2)} budget for $displayName ($percent% used).",
         );
       }
     }

@@ -1,86 +1,105 @@
-import 'dart:convert';
-import 'package:crypto/crypto.dart';
-import 'package:hive/hive.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../../domain/entities/user_entity.dart';
 import '../../domain/repositories/auth_repository.dart';
 
 class AuthRepositoryImpl implements AuthRepository {
-  static const String _usersBoxName = 'registered_users_box';
-  static const String _sessionKey = 'active_user_session_email';
-
-  String _hashPassword(String password) {
-    final bytes = utf8.encode(password);
-    return sha256.convert(bytes).toString();
-  }
+  final FirebaseAuth _firebaseAuth = FirebaseAuth.instance;
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   @override
   Future<UserEntity?> login(String email, String password) async {
-    final box = await Hive.openBox(_usersBoxName);
-    final normalizedEmail = email.trim().toLowerCase();
-    final userJsonStr = box.get(normalizedEmail);
+    try {
+      final userCredential = await _firebaseAuth.signInWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
 
-    if (userJsonStr == null) return null;
+      final firebaseUser = userCredential.user;
+      if (firebaseUser != null) {
+        // Fetch user profile from Firestore
+        final doc = await _firestore.collection('users').doc(firebaseUser.uid).get();
+        final name = doc.data()?['name'] as String? ?? 
+            firebaseUser.displayName ?? 
+            firebaseUser.email?.split('@')[0] ?? 
+            "User";
 
-    final userMap = Map<String, dynamic>.from(
-      jsonDecode(userJsonStr as String),
-    );
-    final user = UserEntity.fromJson(userMap);
-    final hashedPassword = _hashPassword(password);
-
-    if (user.passwordHash == hashedPassword) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_sessionKey, normalizedEmail);
-      return user;
+        return UserEntity(
+          email: firebaseUser.email ?? email,
+          passwordHash: "", // Managed remotely by Firebase Auth
+          name: name,
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      throw Exception(e.message ?? "Authentication failed");
+    } catch (e) {
+      throw Exception("An unexpected error occurred during login");
     }
-
     return null;
   }
 
   @override
   Future<bool> register(String email, String password, String name) async {
-    final box = await Hive.openBox(_usersBoxName);
-    final normalizedEmail = email.trim().toLowerCase();
+    try {
+      final userCredential = await _firebaseAuth.createUserWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
 
-    if (box.containsKey(normalizedEmail)) {
-      return false; // User already exists
+      final firebaseUser = userCredential.user;
+      if (firebaseUser != null) {
+        // Save display name to Firebase Auth profile
+        await firebaseUser.updateDisplayName(name.trim());
+
+        // Create Firestore user record
+        await _firestore.collection('users').doc(firebaseUser.uid).set({
+          'email': firebaseUser.email,
+          'name': name.trim(),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+
+        return true;
+      }
+    } on FirebaseAuthException catch (e) {
+      throw Exception(e.message ?? "Registration failed");
+    } catch (e) {
+      throw Exception("An unexpected error occurred during registration");
     }
-
-    final user = UserEntity(
-      email: normalizedEmail,
-      passwordHash: _hashPassword(password),
-      name: name.trim(),
-    );
-
-    await box.put(normalizedEmail, jsonEncode(user.toJson()));
-
-    // Automatically log in on registration
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_sessionKey, normalizedEmail);
-
-    return true;
+    return false;
   }
 
   @override
   Future<void> logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_sessionKey);
+    await _firebaseAuth.signOut();
   }
 
   @override
   Future<UserEntity?> getCurrentUser() async {
-    final prefs = await SharedPreferences.getInstance();
-    final activeEmail = prefs.getString(_sessionKey);
+    final firebaseUser = _firebaseAuth.currentUser;
+    if (firebaseUser == null) return null;
 
-    if (activeEmail == null) return null;
+    try {
+      // Attempt to load from cache/firestore
+      final doc = await _firestore.collection('users').doc(firebaseUser.uid).get();
+      final name = doc.data()?['name'] as String? ?? 
+          firebaseUser.displayName ?? 
+          firebaseUser.email?.split('@')[0] ?? 
+          "User";
 
-    final box = await Hive.openBox(_usersBoxName);
-    final userJsonStr = box.get(activeEmail);
-    if (userJsonStr == null) return null;
-
-    final userMap = Map<String, dynamic>.from(
-      jsonDecode(userJsonStr as String),
-    );
-    return UserEntity.fromJson(userMap);
+      return UserEntity(
+        email: firebaseUser.email ?? "",
+        passwordHash: "",
+        name: name,
+      );
+    } catch (_) {
+      // Offline fallback: Use display name or email prefix
+      return UserEntity(
+        email: firebaseUser.email ?? "",
+        passwordHash: "",
+        name: firebaseUser.displayName ?? 
+            firebaseUser.email?.split('@')[0] ?? 
+            "User",
+      );
+    }
   }
 }

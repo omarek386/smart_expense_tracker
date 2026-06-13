@@ -1,6 +1,6 @@
 # Smart Expense Tracker & Personal Finance Manager
 
-A secure, offline-first mobile personal finance and expense tracking application built using Flutter. This app features Clean Architecture design patterns, predictable state management using Riverpod, and a premium Material 3 design system.
+A secure, offline-first mobile personal finance and expense tracking application built using Flutter. This app features Clean Architecture design patterns, predictable state management using Riverpod, Firebase Authentication, and Cloud Firestore with native offline cache-first persistence.
 
 ---
 
@@ -8,7 +8,9 @@ A secure, offline-first mobile personal finance and expense tracking application
 
 - **Core**: Flutter & Dart
 - **State Management**: [Riverpod](https://pub.dev/packages/flutter_riverpod)
-- **Local Storage (Offline-First)**: [Hive](https://pub.dev/packages/hive) & [Shared Preferences](https://pub.dev/packages/shared_preferences)
+- **Database & Sync (Offline-First)**: [Cloud Firestore](https://pub.dev/packages/cloud_firestore) (with native local SQL database persistence caching)
+- **Authentication**: [Firebase Authentication](https://pub.dev/packages/firebase_auth)
+- **Local Settings Storage**: [Hive](https://pub.dev/packages/hive) & [Shared Preferences](https://pub.dev/packages/shared_preferences) (handles offline settings like Theme and Currency profiles)
 - **Charts & Visualization**: [fl_chart](https://pub.dev/packages/fl_chart)
 - **Local Push Notifications**: [flutter_local_notifications](https://pub.dev/packages/flutter_local_notifications)
 - **PDF Ledger Exports**: [pdf](https://pub.dev/packages/pdf) & [printing](https://pub.dev/packages/printing)
@@ -18,15 +20,15 @@ A secure, offline-first mobile personal finance and expense tracking application
 ```text
 lib/
 ├── core/                  # Core modules & services
-│   ├── providers/         # Global app state (Theme, Currency)
-│   ├── services/          # Support helpers (Notifications, Biometrics, PDF, Currency)
+│   ├── providers/         # Global settings (Theme toggles, Multi-Currency exchange)
+│   ├── services/          # Services (Notifications, Biometrics, PDF)
 │   └── theme/             # Material 3 premium UI Theme
 │
-└── features/              # Feature modules (Modularized)
-    ├── auth/              # User Onboarding & Persistent Local/Biometric Session
-    ├── budgets/           # Monthly Global/Category budget allocations & consumption tracking
-    ├── transactions/      # CRUD transaction ledger, Search & Filters
-    └── analytics/         # Data Visualizations (Pie & Trend charts)
+└── features/              # Feature modules
+    ├── auth/              # User Onboarding & Firebase Auth/Biometric Login Session
+    ├── budgets/           # Firestore-backed budget allocations & consumption tracking
+    ├── transactions/      # Firestore subcollection CRUD transaction ledger, Search & Filters
+    └── analytics/         # fl_chart visualizations (Pie & Trend charts)
 ```
 
 ---
@@ -34,11 +36,11 @@ lib/
 ## ✨ Key Features
 
 1. **Authentication System**:
-   - Secure locally hashed (SHA-256) email/password accounts.
+   - **Firebase Authentication** account registrations and sign-ins.
    - Persistent logins: bypassed onboarding screen on app restart.
    - Fallback **Biometric Authenticator** (Fingerprint / Face ID support).
 2. **Transaction Management**:
-   - Full CRUD operations to log daily transactions.
+   - Full CRUD operations synced under the user's `/users/{uid}/transactions` subcollection.
    - Rich fields: Decimal Amount, Category type, Date picker, Payment Method, and Description.
    - Dynamic search query by description, category tags, or payment type.
    - Advanced filters sheet allowing category selection, transaction type separation, or custom date ranges.

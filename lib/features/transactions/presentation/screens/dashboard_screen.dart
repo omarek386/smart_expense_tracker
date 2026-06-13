@@ -687,12 +687,25 @@ class _SettingsTabState extends ConsumerState<_SettingsTab> {
     final currency = ref.read(currencyProvider);
     final String monthName = DateFormat('MMMM_yyyy').format(now);
 
+    final convertedTxs = currentMonthTxs.map((tx) {
+      return tx.copyWith(
+        amount: ref.read(currencyProvider.notifier).convert(tx.amount),
+      );
+    }).toList();
+
+    final double convertedIncome = ref
+        .read(currencyProvider.notifier)
+        .convert(income);
+    final double convertedExpense = ref
+        .read(currencyProvider.notifier)
+        .convert(expenses);
+
     await PdfService().exportTransactionLedger(
       monthName: monthName,
-      transactions: currentMonthTxs,
-      totalIncome: income,
-      totalExpenses: expenses,
-      totalSavings: income - expenses,
+      transactions: convertedTxs,
+      totalIncome: convertedIncome,
+      totalExpenses: convertedExpense,
+      totalSavings: convertedIncome - convertedExpense,
       currencySymbol: currency.symbol,
     );
   }

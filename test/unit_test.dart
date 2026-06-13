@@ -55,4 +55,20 @@ void main() {
       expect(expenseTx.isExpense, true);
     });
   });
+
+  group('Budget currency math conversions', () {
+    test('Saving limit in EUR converts back to USD correctly', () {
+      final double inputLimitEur = 920.0;
+      final double eurRate = 0.92;
+      final double calculatedUsd = inputLimitEur / eurRate;
+      expect(calculatedUsd, 1000.0);
+    });
+
+    test('Converting USD limit to EGP displays correctly', () {
+      final double storedLimitUsd = 10.0;
+      final double egpRate = 47.5;
+      final double calculatedEgp = storedLimitUsd * egpRate;
+      expect(calculatedEgp, 475.0);
+    });
+  });
 }

@@ -35,9 +35,6 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
 
-  # Firebase
-  firebase_core: ^2.27.0
-
   # State Management & DI
   flutter_riverpod: ^2.4.9
 
@@ -63,6 +60,8 @@ dependencies:
   pdf: ^3.10.7
   printing: ^5.11.1
   firebase_core: ^4.10.0
+  firebase_auth: any
+  cloud_firestore: any
 
 dev_dependencies:
   flutter_test:

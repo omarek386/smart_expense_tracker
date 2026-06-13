@@ -1,6 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/providers/app_settings_provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../providers/analytics_provider.dart';
 
@@ -17,10 +18,13 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   @override
   Widget build(BuildContext context) {
     final data = ref.watch(analyticsProvider);
+    final currency = ref.watch(currencyProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    final double savings = data.totalSavings;
+    final double convertedIncome = ref.read(currencyProvider.notifier).convert(data.totalIncome);
+    final double convertedExpenses = ref.read(currencyProvider.notifier).convert(data.totalExpenses);
+    final double convertedSavings = convertedIncome - convertedExpenses;
     final bool hasData = data.totalIncome > 0 || data.totalExpenses > 0;
 
     return Scaffold(
@@ -51,21 +55,21 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                 children: [
                   _buildSummaryCard(
                     title: "Total Income",
-                    value: "\$${data.totalIncome.toStringAsFixed(2)}",
+                    value: "${currency.symbol}${convertedIncome.toStringAsFixed(2)}",
                     gradient: AppTheme.incomeGradient,
                     icon: Icons.arrow_upward_rounded,
                   ),
                   const SizedBox(width: 16),
                   _buildSummaryCard(
                     title: "Total Expenses",
-                    value: "\$${data.totalExpenses.toStringAsFixed(2)}",
+                    value: "${currency.symbol}${convertedExpenses.toStringAsFixed(2)}",
                     gradient: AppTheme.expenseGradient,
                     icon: Icons.arrow_downward_rounded,
                   ),
                   const SizedBox(width: 16),
                   _buildSummaryCard(
                     title: "Net Savings",
-                    value: "\$${savings.toStringAsFixed(2)}",
+                    value: "${currency.symbol}${convertedSavings.toStringAsFixed(2)}",
                     gradient: AppTheme.accentGradient,
                     icon: Icons.savings_rounded,
                   ),
@@ -282,10 +286,15 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
       Colors.blueGrey,
     ];
 
-    data.categoryBreakdown.forEach((category, amount) {
+    final currency = ref.read(currencyProvider);
+
+    data.categoryBreakdown.forEach((category, amountUsd) {
       final color = chartColors[colorIdx % chartColors.length];
       colorIdx++;
-      final double percentage = (amount / data.totalExpenses) * 100;
+      
+      final double amount = ref.read(currencyProvider.notifier).convert(amountUsd);
+      final double totalExpenses = ref.read(currencyProvider.notifier).convert(data.totalExpenses);
+      final double percentage = totalExpenses > 0 ? (amount / totalExpenses) * 100 : 0.0;
 
       sections.add(
         PieChartSectionData(
@@ -322,7 +331,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                 ),
               ),
               Text(
-                "\$${amount.toStringAsFixed(2)}",
+                "${currency.symbol}${amount.toStringAsFixed(2)}",
                 style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.bold,
@@ -361,13 +370,14 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   ) {
     final List<FlSpot> expenseSpots = [];
     final List<FlSpot> incomeSpots = [];
+    final currencyNotifier = ref.read(currencyProvider.notifier);
 
     data.dailyExpenses.forEach((day, amount) {
-      expenseSpots.add(FlSpot(day.toDouble(), amount));
+      expenseSpots.add(FlSpot(day.toDouble(), currencyNotifier.convert(amount)));
     });
 
     data.dailyIncome.forEach((day, amount) {
-      incomeSpots.add(FlSpot(day.toDouble(), amount));
+      incomeSpots.add(FlSpot(day.toDouble(), currencyNotifier.convert(amount)));
     });
 
     expenseSpots.sort((a, b) => a.x.compareTo(b.x));

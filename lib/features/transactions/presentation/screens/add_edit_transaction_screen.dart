@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../../core/providers/app_settings_provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/entities/transaction_entity.dart';
 import '../providers/transaction_provider.dart';
@@ -44,7 +45,11 @@ class _AddEditTransactionScreenState
     super.initState();
     if (widget.transaction != null) {
       final tx = widget.transaction!;
-      _amountController.text = tx.amount.toString();
+      // Convert stored USD amount to active currency amount for editing
+      final currency = ref.read(currencyProvider);
+      final double convertedAmount = tx.amount * currency.rateToUsd;
+      _amountController.text = convertedAmount.toStringAsFixed(2);
+      
       _descriptionController.text = tx.description;
       _transactionType = tx.type;
       _selectedCategory = tx.category;
@@ -83,14 +88,17 @@ class _AddEditTransactionScreenState
   void _save() {
     if (!_formKey.currentState!.validate()) return;
 
-    final double amount = double.parse(_amountController.text);
+    final double amountInSelectedCurrency = double.parse(_amountController.text);
     final String description = _descriptionController.text.trim();
+
+    final currency = ref.read(currencyProvider);
+    final double amountInUsd = amountInSelectedCurrency / currency.rateToUsd;
 
     final tx = TransactionEntity(
       id:
           widget.transaction?.id ??
           DateTime.now().millisecondsSinceEpoch.toString(),
-      amount: amount,
+      amount: amountInUsd,
       category: _selectedCategory,
       date: _selectedDate,
       paymentMethod: _selectedPaymentMethod,
@@ -106,6 +114,7 @@ class _AddEditTransactionScreenState
   Widget build(BuildContext context) {
     final isEditing = widget.transaction != null;
     final theme = Theme.of(context);
+    final currency = ref.watch(currencyProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -142,7 +151,7 @@ class _AddEditTransactionScreenState
                   ],
                 ),
                 const SizedBox(height: 32),
-
+ 
                 // Amount Text Field
                 Text(
                   "Amount",
@@ -163,9 +172,10 @@ class _AddEditTransactionScreenState
                     fontWeight: FontWeight.bold,
                   ),
                   decoration: InputDecoration(
-                    prefixIcon: const Icon(
-                      Icons.attach_money_rounded,
-                      size: 28,
+                    prefixText: "${currency.symbol} ",
+                    prefixStyle: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
                     ),
                     hintText: "0.00",
                     hintStyle: TextStyle(

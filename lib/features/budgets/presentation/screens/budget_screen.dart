@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/providers/app_settings_provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../transactions/presentation/providers/transaction_provider.dart';
 import '../providers/budget_provider.dart';
@@ -26,6 +27,7 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
     final controller = TextEditingController(
       text: currentLimit > 0 ? currentLimit.toString() : "",
     );
+    final currency = ref.read(currencyProvider);
     showDialog(
       context: context,
       builder: (context) {
@@ -34,9 +36,9 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
           content: TextField(
             controller: controller,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               hintText: "Enter maximum limit",
-              prefixIcon: Icon(Icons.attach_money_rounded),
+              prefixText: "${currency.symbol} ",
             ),
           ),
           actions: [
@@ -48,9 +50,10 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
               onPressed: () {
                 final double? newLimit = double.tryParse(controller.text);
                 if (newLimit != null && newLimit >= 0) {
+                  final double limitInUsd = newLimit / currency.rateToUsd;
                   ref
                       .read(budgetProvider.notifier)
-                      .updateGlobalBudget(newLimit);
+                      .updateGlobalBudget(limitInUsd);
                 }
                 Navigator.pop(context);
               },
@@ -66,6 +69,7 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
     final controller = TextEditingController(
       text: currentLimit > 0 ? currentLimit.toString() : "",
     );
+    final currency = ref.read(currencyProvider);
     showDialog(
       context: context,
       builder: (context) {
@@ -74,9 +78,9 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
           content: TextField(
             controller: controller,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               hintText: "Enter budget limit",
-              prefixIcon: Icon(Icons.attach_money_rounded),
+              prefixText: "${currency.symbol} ",
             ),
           ),
           actions: [
@@ -88,9 +92,10 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
               onPressed: () {
                 final double? newLimit = double.tryParse(controller.text);
                 if (newLimit != null && newLimit >= 0) {
+                  final double limitInUsd = newLimit / currency.rateToUsd;
                   ref
                       .read(budgetProvider.notifier)
-                      .updateBudget(category, newLimit);
+                      .updateBudget(category, limitInUsd);
                 }
                 Navigator.pop(context);
               },
@@ -106,12 +111,13 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
   Widget build(BuildContext context) {
     final budgetState = ref.watch(budgetProvider);
     final transactionState = ref.watch(transactionProvider);
+    final currency = ref.watch(currencyProvider);
     final theme = Theme.of(context);
 
     final now = DateTime.now();
 
-    // Calculate total expenses for the current month
-    final double monthlyExpenses = transactionState.allTransactions
+    // Calculate total expenses for the current month in USD
+    final double monthlyExpensesUsd = transactionState.allTransactions
         .where(
           (tx) =>
               tx.isExpense &&
@@ -120,9 +126,11 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
         )
         .fold(0.0, (sum, tx) => sum + tx.amount);
 
-    final double globalBudget = ref
-        .read(budgetProvider.notifier)
-        .getGlobalBudget();
+    // Convert values to selected currency
+    final double monthlyExpenses = ref.read(currencyProvider.notifier).convert(monthlyExpensesUsd);
+    final double globalBudgetUsd = budgetState.budgets['total_monthly'] ?? 0.0;
+    final double globalBudget = ref.read(currencyProvider.notifier).convert(globalBudgetUsd);
+    
     final double globalRemaining = globalBudget - monthlyExpenses;
     final double globalPercent = globalBudget > 0
         ? (monthlyExpenses / globalBudget)
@@ -186,7 +194,7 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
                       const SizedBox(height: 8),
                       Text(
                         globalBudget > 0
-                            ? "\$${globalBudget.toStringAsFixed(2)}"
+                            ? "${currency.symbol}${globalBudget.toStringAsFixed(2)}"
                             : "Not Configured",
                         style: const TextStyle(
                           color: Colors.white,
@@ -200,14 +208,14 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              "Spent: \$${monthlyExpenses.toStringAsFixed(2)}",
+                              "Spent: ${currency.symbol}${monthlyExpenses.toStringAsFixed(2)}",
                               style: const TextStyle(
                                 color: Colors.white70,
                                 fontSize: 13,
                               ),
                             ),
                             Text(
-                              "Remaining: \$${globalRemaining.toStringAsFixed(2)}",
+                              "Remaining: ${currency.symbol}${globalRemaining.toStringAsFixed(2)}",
                               style: TextStyle(
                                 color: globalRemaining < 0
                                     ? Colors.redAccent[100]
@@ -280,10 +288,11 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate((context, index) {
                 final cat = _categories[index];
-                final double limit = budgetState.budgets[cat] ?? 0.0;
+                final double limitUsd = budgetState.budgets[cat] ?? 0.0;
+                final double limit = ref.read(currencyProvider.notifier).convert(limitUsd);
 
-                // Compute active monthly expense for this specific category
-                final double spent = transactionState.allTransactions
+                // Compute active monthly expense for this specific category in USD
+                final double spentUsd = transactionState.allTransactions
                     .where(
                       (tx) =>
                           tx.isExpense &&
@@ -292,6 +301,7 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
                           tx.date.month == now.month,
                     )
                     .fold(0.0, (sum, tx) => sum + tx.amount);
+                final double spent = ref.read(currencyProvider.notifier).convert(spentUsd);
 
                 final double percent = limit > 0 ? (spent / limit) : 0.0;
                 final double remaining = limit - spent;
@@ -342,7 +352,7 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
                                 ),
                                 label: Text(
                                   limit > 0
-                                      ? "\$${limit.toStringAsFixed(0)}"
+                                      ? "${currency.symbol}${limit.toStringAsFixed(0)}"
                                       : "Set Limit",
                                 ),
                                 style: TextButton.styleFrom(
@@ -363,7 +373,7 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  "Spent: \$${spent.toStringAsFixed(2)}",
+                                  "Spent: ${currency.symbol}${spent.toStringAsFixed(2)}",
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: theme.textTheme.bodyMedium?.color,
@@ -371,8 +381,8 @@ class _BudgetScreenState extends ConsumerState<BudgetScreen> {
                                 ),
                                 Text(
                                   remaining >= 0
-                                      ? "Remaining: \$${remaining.toStringAsFixed(2)}"
-                                      : "Overspent: \$${remaining.abs().toStringAsFixed(2)}",
+                                      ? "Remaining: ${currency.symbol}${remaining.toStringAsFixed(2)}"
+                                      : "Overspent: ${currency.symbol}${remaining.abs().toStringAsFixed(2)}",
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: remaining < 0
