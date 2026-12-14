@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:21384A,55:396685,100:79ADAD&height=220&section=header&text=Smart%20Expense%20Tracker&fontSize=42&fontColor=F0F6FC&fontAlignY=38&desc=Offline-First%20Personal%20Finance%20%26%20Budget%20Manager&descSize=16&descAlignY=58&animation=fadeIn" alt="Smart Expense Tracker Banner" width="100%" />
+<img src="assets/banner.svg" alt="Smart Expense Tracker Banner" width="100%" />
 
 <p>
   <img src="https://img.shields.io/badge/Flutter-Material%203-396685?style=for-the-badge&logo=flutter&logoColor=79ADAD&labelColor=21384A" alt="Flutter Material 3" />
@@ -304,5 +304,5 @@ smart_expense_tracker/
 ```
 
 <div align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&color=0:21384A,55:396685,100:79ADAD&height=110&section=footer" alt="Smart Expense Tracker Footer" width="100%" />
+  <img src="assets/footer.svg" alt="Smart Expense Tracker Footer" width="100%" />
 </div>
